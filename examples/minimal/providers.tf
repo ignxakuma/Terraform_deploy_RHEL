@@ -12,10 +12,3 @@ terraform {
 provider "azurerm" {
   features {}
 }
-
-module "rhel_vm" {
-  source = "../.."
-
-  name                 = "bundle01-dev"
-  admin_ssh_public_key = file("~/.ssh/id_rsa.pub")
-}
