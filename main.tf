@@ -58,19 +58,34 @@ resource "azurerm_linux_virtual_machine" "this" {
     for_each = local.identity_type != null ? [1] : []
     content {
       type         = local.identity_type
-      identity_ids = length(local.identity_ids) > 0 ? local.identity_ids : null
+      identity_ids = can(regex("UserAssigned", local.identity_type)) && length(local.identity_ids) > 0 ? local.identity_ids : null
     }
   }
 
   lifecycle {
     precondition {
-      condition     = !local.disable_password_authentication || local.admin_ssh_public_key != null
-      error_message = "admin_ssh_public_key must be provided when disable_password_authentication is true."
+      condition     = !local.disable_password_authentication || (local.admin_ssh_public_key != null && length(trimspace(local.admin_ssh_public_key)) > 0)
+      error_message = "admin_ssh_public_key must be provided and non-empty when disable_password_authentication is true."
     }
 
     precondition {
-      condition     = local.disable_password_authentication || var.admin_password != null
-      error_message = "admin_password must be provided when disable_password_authentication is false."
+      condition     = local.disable_password_authentication || (local.admin_password != null && length(trimspace(local.admin_password)) > 0)
+      error_message = "admin_password must be provided and non-empty when disable_password_authentication is false."
+    }
+
+    precondition {
+      condition     = local.identity_type == null || !can(regex("UserAssigned", local.identity_type)) || length(local.identity_ids) > 0
+      error_message = "identity_ids must contain at least one User Assigned Identity ID when identity_type includes UserAssigned."
+    }
+
+    precondition {
+      condition     = local.identity_type != "SystemAssigned" || length(local.identity_ids) == 0
+      error_message = "identity_ids must be empty when identity_type is \"SystemAssigned\"."
+    }
+
+    precondition {
+      condition     = length(local.computer_name) > 0
+      error_message = "Derived or provided computer_name must contain at least one alphanumeric character."
     }
   }
 }

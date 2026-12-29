@@ -45,7 +45,7 @@ locals {
   # ----------------------------------------------------------------------------
   create_nsg                = var.create_nsg != null ? var.create_nsg : (var.nsg_id == null ? true : false)
   nsg_name                  = var.nsg_name != null ? var.nsg_name : "${var.name}-nsg"
-  associate_nsg             = local.create_nsg ? true : (var.nsg_id != null ? true : false)
+  associate_nsg             = var.associate_nsg != null ? var.associate_nsg : (local.create_nsg || var.nsg_id != null)
   ssh_source_address_prefix = var.ssh_source_address_prefix != null ? var.ssh_source_address_prefix : "*"
 
   default_nsg_rules = {
@@ -95,7 +95,7 @@ locals {
       description                  = "Allow inbound HTTPS traffic"
     }
     allow-all-outbound = {
-      priority                     = 100
+      priority                     = 4096
       direction                    = "Outbound"
       access                       = "Allow"
       protocol                     = "*"
@@ -136,7 +136,7 @@ locals {
   # Virtual Machine
   # ----------------------------------------------------------------------------
   vm_name            = var.vm_name != null ? var.vm_name : var.name
-  computer_name      = var.computer_name != null ? var.computer_name : substr(replace(local.vm_name, "/[^a-zA-Z0-9-]/", ""), 0, 64)
+  computer_name      = var.computer_name != null ? var.computer_name : trim(substr(replace(local.vm_name, "/[^a-zA-Z0-9-]/", ""), 0, 64), "-")
   vm_size            = var.vm_size != null ? var.vm_size : "Standard_B1s"
   zone               = var.zone != null ? var.zone : null
   custom_data        = var.custom_data != null ? var.custom_data : null
@@ -161,7 +161,7 @@ locals {
   # ----------------------------------------------------------------------------
   # OS Disk
   # ----------------------------------------------------------------------------
-  os_disk_name                      = var.os_disk_name != null ? var.os_disk_name : "${var.name}-osdisk"
+  os_disk_name                      = var.os_disk_name != null ? var.os_disk_name : "${local.vm_name}-osdisk"
   os_disk_caching                   = var.os_disk_caching != null ? var.os_disk_caching : "ReadWrite"
   os_disk_storage_account_type      = var.os_disk_storage_account_type != null ? var.os_disk_storage_account_type : "Premium_LRS"
   os_disk_size_gb                   = var.os_disk_size_gb != null ? var.os_disk_size_gb : null
@@ -186,7 +186,7 @@ locals {
   # ----------------------------------------------------------------------------
   effective_resource_group_name = local.create_resource_group ? azurerm_resource_group.this[0].name : local.resource_group_name
   effective_location            = local.create_resource_group ? azurerm_resource_group.this[0].location : local.location
-  effective_vnet_name           = local.create_vnet ? azurerm_virtual_network.this[0].name : local.vnet_name
+  effective_vnet_name           = local.create_vnet ? azurerm_virtual_network.this[0].name : (var.vnet_name != null ? local.vnet_name : null)
   effective_subnet_id           = var.subnet_id != null ? var.subnet_id : (local.create_subnet ? azurerm_subnet.this[0].id : null)
   effective_public_ip_id        = var.public_ip_id != null ? var.public_ip_id : (local.create_public_ip ? azurerm_public_ip.this[0].id : null)
   effective_nsg_id              = var.nsg_id != null ? var.nsg_id : (local.create_nsg ? azurerm_network_security_group.this[0].id : null)

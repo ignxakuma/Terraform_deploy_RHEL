@@ -14,12 +14,12 @@ output "location" {
 }
 
 output "vnet_id" {
-  description = "ID of the created virtual network, or null when reusing an existing VNet."
+  description = "ID of the created virtual network, or null when not created by this module."
   value       = local.create_vnet ? azurerm_virtual_network.this[0].id : null
 }
 
 output "vnet_name" {
-  description = "Name of the virtual network used by the VM."
+  description = "Name of the created virtual network, var.vnet_name if provided, or null when reusing an existing subnet without vnet_name."
   value       = local.effective_vnet_name
 }
 

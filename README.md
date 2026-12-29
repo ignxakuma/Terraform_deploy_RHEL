@@ -13,11 +13,14 @@ All defaults live in [`locals.tf`](locals.tf) and use ternary expressions (`var.
 | [`locals.tf`](locals.tf) | All defaults, derived names, and ternary override expressions |
 | [`resource_group.tf`](resource_group.tf) | Optional Resource Group |
 | [`network.tf`](network.tf) | VNet, Subnet, Public IP, NIC, and NIC–NSG association |
-| [`nsg.tf`](nsg.tf) | Network Security Group and dynamic security rules |
+| [`nsg.tf`](nsg.tf) | Network Security Group and `for_each`-managed security rules |
 | [`storage.tf`](storage.tf) | Optional Storage Account (boot diagnostics / general purpose) |
 | [`disks.tf`](disks.tf) | Optional managed data disks and attachments |
 | [`main.tf`](main.tf) | Core Linux Virtual Machine resource |
 | [`outputs.tf`](outputs.tf) | Module outputs |
+| [`examples/`](examples/) | Runnable examples (`minimal`, `multiple-vms`) |
+| [`.github/workflows/terraform_build.yaml`](.github/workflows/terraform_build.yaml) | GitHub Actions workflow (`terraform init -input=false`) |
+| [`Jenkinsfile`](Jenkinsfile) | Legacy Jenkins pipeline (passes removed `bundle_name`/`env_name`) |
 | [`AGENTS.md`](AGENTS.md) / [`.github/agents/`](.github/agents/) | Industry-standard Terraform specialist agents |
 | [`.github/copilot-instructions.md`](.github/copilot-instructions.md) | Repository-wide instructions and conventions |
 
@@ -48,7 +51,7 @@ See [`examples/minimal`](examples/minimal) for a runnable example.
 | Virtual Network | `<name>-vnet` (`10.0.0.0/16`) |
 | Subnet | `<name>-snet` (`10.0.1.0/24`) |
 | Public IP | `<name>-pip` (`Standard`, `Static`) |
-| NSG | `<name>-nsg` with inbound SSH (22), HTTP (80), HTTPS (443) and outbound allow-all |
+| NSG | `<name>-nsg` with inbound SSH (22), HTTP (80), HTTPS (443) and outbound allow-all (priority `4096`) |
 | Network Interface | `<name>-nic` (dynamic private IP + public IP + NSG association) |
 | Linux VM | `<name>`, `Standard_B1s`, `adminuser`, RHEL `8-gen2` (`latest`) |
 | OS Disk | `<name>-osdisk`, `ReadWrite`, `Premium_LRS` |
@@ -56,9 +59,9 @@ See [`examples/minimal`](examples/minimal) for a runnable example.
 | Storage Account | Disabled by default (set `create_storage_account = true` to create and attach for boot diagnostics) |
 | Data Disks | None (pass `data_disks` map to create and attach extra managed disks) |
 
-> **Security Note:** The default SSH inbound rule allows `*` so minimal setups work immediately. Override `ssh_source_address_prefix` (or `nsg_rules`) to restrict SSH access to trusted IP ranges in production.
+> **Security Note:** Default inbound rules allow `*` on SSH (22), HTTP (80), and HTTPS (443) with `create_public_ip = true` so minimal setups work immediately. For production, set `create_public_ip = false` (private VMs) or restrict `ssh_source_address_prefix` / replace `nsg_rules` completely (supplying `nsg_rules` **replaces** all default inbound and outbound rules).
 
-## Full Override Example
+## Override Example
 
 ```hcl
 module "rhel_vm" {
@@ -76,7 +79,7 @@ module "rhel_vm" {
     Owner = "Platform"
   }
 
-  # Networking (or pass subnet_id to reuse an existing subnet and skip VNet/subnet creation)
+  # Networking (for a same-apply subnet_id, also set create_vnet = false and create_subnet = false)
   vnet_address_space        = ["10.20.0.0/16"]
   subnet_address_prefixes   = ["10.20.1.0/24"]
   ssh_source_address_prefix = "203.0.113.10/32"
@@ -123,18 +126,18 @@ module "rhel_vms" {
 
 ### Shared Resource Group, VNet & Subnet (recommended)
 
-Create the shared network once and pass `create_resource_group = false`, `create_vnet = false`, `create_subnet = false`, and `subnet_id`. Setting `create_* = false` explicitly avoids plan-time unknown `count` errors when `subnet_id` comes from a resource created in the same apply.
+Create the shared network once and pass `create_resource_group = false`, `create_vnet = false`, `create_subnet = false`, and `subnet_id`. If also passing a same-apply `nsg_id`, set `create_nsg = false` and `associate_nsg = true`. Explicit booleans prevent plan-time unknown `count` errors when referencing resources created in the same apply.
 
 See [`examples/multiple-vms`](examples/multiple-vms) for a full example with per-VM overrides (`vm_size`, `create_public_ip`, `os_disk_size_gb`, `data_disks`).
 
 ## Notes on Legacy Files & `azurerm` 5.x
 
-- Provider constraint is `azurerm > 5.0.0` (uses `accelerated_networking_enabled` and `ip_forwarding_enabled` on `azurerm_network_interface`, replacing the removed 3.x `enable_*` arguments).
+- Provider constraint is `azurerm > 5.0.0` (uses `accelerated_networking_enabled` and `ip_forwarding_enabled` on `azurerm_network_interface`, replacing the deprecated `enable_*` arguments removed in `azurerm` 4.0+).
 - In `azurerm` 5.0+, `resource_provider_registrations` defaults to `none` (and `skip_provider_registration` was removed). Ensure required Azure Resource Providers (`Microsoft.Compute`, `Microsoft.Network`, and `Microsoft.Storage` if creating a storage account) are registered in your subscription, or set `resource_provider_registrations = "legacy"` in your caller `provider "azurerm"` block.
 - Backend and `provider "azurerm"` blocks were removed from the root module so it can be consumed directly as a reusable Terraform module.
 - The hardcoded SSH key from the original `main.tf` was removed and replaced with `var.admin_ssh_public_key`.
-- The default `allow-all-inbound` NSG rule from the original config was removed for safety; pass custom `nsg_rules` if additional inbound ports are needed.
-- `Jenkinsfile` still references the previous root variables (`bundle_name`, `env_name`) and should be updated if you continue running Jenkins pipelines against this repo.
+- The default `allow-all-inbound` NSG rule from the original config was removed for safety; pass custom `nsg_rules` (which **replaces** all default inbound and outbound rules) to customize the rule set.
+- `Jenkinsfile` still passes the removed `bundle_name`/`env_name` variables, omits the required `name` and `admin_ssh_public_key` inputs, and hardcodes `branch: 'master'`. Update it if you continue running Jenkins pipelines against this repo.
 
 ## Requirements
 
@@ -150,36 +153,47 @@ All optional variables default to `null` in [`variables.tf`](variables.tf) and r
 | Name | Required | Default (in `locals.tf`) | Description |
 | --- | --- | --- | --- |
 | `name` | yes | — | Base name for VM and dependent resources |
-| `admin_ssh_public_key` | conditional | `null` | Required when `disable_password_authentication` is `true` |
-| `admin_password` | conditional | `null` | Required when `disable_password_authentication` is `false` |
+| `admin_ssh_public_key` | conditional | `null` | Required (non-empty) when `disable_password_authentication` is `true` |
+| `admin_password` | conditional | `null` | Required (non-empty, sensitive) when `disable_password_authentication` is `false` |
 | `admin_username` | no | `"adminuser"` | Admin username |
 | `disable_password_authentication` | no | `true` | Disable password login |
 | `location` | no | `"eastus"` | Azure region |
 | `create_resource_group` | no | `true` | Create or reuse resource group |
-| `resource_group_name` | no | `"<name>-rg"` | Resource group name |
-| `create_vnet` / `create_subnet` | no | `true` (when `subnet_id == null`) | Create or reuse VNet/subnet |
+| `resource_group_name` | no | `"<name>-rg"` | Resource group name (required when `create_resource_group = false`) |
+| `create_vnet` / `create_subnet` | no | `true` (when `subnet_id == null`) | Create or reuse VNet/subnet (set `false` explicitly for same-apply `subnet_id`) |
 | `vnet_name` / `subnet_name` | no | `"<name>-vnet"` / `"<name>-snet"` | VNet and subnet names |
 | `vnet_address_space` / `subnet_address_prefixes` | no | `["10.0.0.0/16"]` / `["10.0.1.0/24"]` | CIDRs |
-| `subnet_id` | no | `null` | Reuse existing subnet (skips VNet/subnet creation) |
-| `create_public_ip` / `public_ip_id` | no | `true` / `null` | Create or attach existing public IP |
-| `public_ip_allocation_method` / `public_ip_sku` | no | `"Static"` / `"Standard"` | Public IP settings |
-| `create_nsg` / `nsg_id` | no | `true` / `null` | Create or attach existing NSG |
+| `subnet_id` | no | `null` | Reuse existing subnet (skips VNet/subnet creation by default) |
+| `create_public_ip` / `public_ip_id` | no | `true` (when `public_ip_id == null`) / `null` | Create or attach existing public IP |
+| `public_ip_name` | no | `"<name>-pip"` | Public IP resource name |
+| `public_ip_allocation_method` / `public_ip_sku` | no | `"Static"` / `"Standard"` | Public IP settings (`Standard` or `StandardV2`) |
+| `create_nsg` / `nsg_id` | no | `true` (when `nsg_id == null`) / `null` | Create or attach existing NSG |
+| `nsg_name` | no | `"<name>-nsg"` | Network security group name |
+| `associate_nsg` | no | `true` (when `create_nsg` or `nsg_id != null`) | Associate NSG with NIC (set `true` explicitly for same-apply `nsg_id`) |
 | `ssh_source_address_prefix` | no | `"*"` | Source prefix for default SSH rule |
-| `nsg_rules` | no | SSH, HTTP, HTTPS inbound + all outbound | Map of NSG rules |
+| `nsg_rules` | no | SSH, HTTP, HTTPS inbound + all outbound (`4096`) | Map of NSG rules (**replaces** all default rules) |
 | `nic_name` / `nic_ip_configuration_name` | no | `"<name>-nic"` / `"internal"` | NIC naming |
-| `private_ip_address_allocation` / `private_ip_address` | no | `"Dynamic"` / `null` | Private IP config |
+| `private_ip_address_allocation` / `private_ip_address` | no | `"Dynamic"` / `null` | Private IP config (`private_ip_address` used only when `Static`) |
+| `accelerated_networking_enabled` | no | `false` | Enable accelerated networking on the NIC |
+| `ip_forwarding_enabled` | no | `false` | Enable IP forwarding on the NIC |
 | `create_storage_account` | no | `false` | Optionally create storage account for boot diagnostics |
-| `storage_account_name` | no | Sanitized `<name>sa` (max 24 chars) | Globally unique storage account name |
-| `vm_name` / `computer_name` | no | `var.name` / sanitized `vm_name` | VM & guest hostname |
+| `storage_account_name` | no | Sanitized `<name>sa` (max 24 chars) | Globally unique storage account name (`3-24` lowercase alphanumeric) |
+| `storage_account_tier` / `storage_account_replication_type` / `storage_account_kind` | no | `"Standard"` / `"LRS"` / `"StorageV2"` | Storage account settings |
+| `vm_name` / `computer_name` | no | `var.name` / sanitized `vm_name` | VM & guest hostname (trimmed of edge hyphens) |
 | `vm_size` | no | `"Standard_B1s"` | Azure VM SKU |
+| `zone` | no | `null` | Availability zone for VM, `Standard`/`StandardV2` PIP, and data disks |
+| `custom_data` | no | `null` | Base64 cloud-init / custom data (sensitive) |
+| `provision_vm_agent` | no | `true` | Provision the Azure Linux VM Agent |
 | `source_image_reference` | no | RedHat RHEL `8-gen2` `latest` | Marketplace image |
 | `source_image_id` | no | `null` | Custom image ID (overrides `source_image_reference`) |
-| `os_disk_name` / `os_disk_caching` / `os_disk_storage_account_type` | no | `"<name>-osdisk"` / `"ReadWrite"` / `"Premium_LRS"` | OS disk settings |
+| `os_disk_name` / `os_disk_caching` / `os_disk_storage_account_type` | no | `"<vm_name>-osdisk"` / `"ReadWrite"` / `"Premium_LRS"` | OS disk settings |
 | `os_disk_size_gb` | no | `null` | Optional OS disk size in GB |
-| `data_disks` | no | `{}` | Map of additional managed data disks |
+| `os_disk_write_accelerator_enabled` | no | `false` | Enable write accelerator on the OS disk |
+| `data_disks` | no | `{}` | Extra managed disks (nested defaults: `StandardSSD_LRS`, `Empty`, `ReadWrite`, `zone = local.zone`) |
 | `enable_boot_diagnostics` | no | `true` | Enable VM boot diagnostics |
-| `identity_type` / `identity_ids` | no | `null` / `[]` | Managed identity config |
-| `tags` | no | `{ Env = "Dev", ManagedBy = "Terraform" }` | Resource tags |
+| `boot_diagnostics_storage_account_uri` | no | `null` (or created storage endpoint) | Existing storage blob URI for boot diagnostics |
+| `identity_type` / `identity_ids` | no | `null` / `[]` | Managed identity config (`identity_ids` required when `UserAssigned`) |
+| `tags` | no | `{ Env = "Dev", ManagedBy = "Terraform" }` | Resource tags (replaces defaults when provided) |
 
 ## Outputs
 

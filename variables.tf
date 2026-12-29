@@ -141,6 +141,11 @@ variable "public_ip_sku" {
   description = "SKU of the public IP (Standard or StandardV2; Basic is retired for new resources). Overrides local default (Standard)."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.public_ip_sku == null || contains(["Standard", "StandardV2"], var.public_ip_sku)
+    error_message = "public_ip_sku must be \"Standard\" or \"StandardV2\"."
+  }
 }
 
 variable "public_ip_id" {
@@ -168,6 +173,12 @@ variable "nsg_name" {
 variable "nsg_id" {
   description = "Existing NSG resource ID to associate with the NIC. When provided, NSG creation is skipped by default."
   type        = string
+  default     = null
+}
+
+variable "associate_nsg" {
+  description = "Whether to associate an NSG with the NIC. Set explicitly to true when passing a same-apply nsg_id with create_nsg = false. Overrides local default (true when create_nsg is true or nsg_id is set)."
+  type        = bool
   default     = null
 }
 
@@ -251,6 +262,11 @@ variable "storage_account_name" {
   description = "Globally unique storage account name (3-24 lowercase alphanumeric chars). Overrides sanitized local default derived from name."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.storage_account_name == null || can(regex("^[a-z0-9]{3,24}$", var.storage_account_name))
+    error_message = "storage_account_name must be 3-24 lowercase alphanumeric characters."
+  }
 }
 
 variable "storage_account_tier" {
@@ -294,15 +310,16 @@ variable "vm_size" {
 }
 
 variable "zone" {
-  description = "Availability zone for the VM, public IP (when Standard), and managed data disks. Overrides local default (null)."
+  description = "Availability zone for the VM, public IP (when Standard or StandardV2), and managed data disks. Overrides local default (null)."
   type        = string
   default     = null
 }
 
 variable "custom_data" {
-  description = "Base64-encoded cloud-init or custom script data passed to the VM on launch. Overrides local default (null)."
+  description = "Base64-encoded cloud-init or custom script data passed to the VM on launch. Avoid storing long-lived secrets here. Overrides local default (null)."
   type        = string
   default     = null
+  sensitive   = true
 }
 
 variable "provision_vm_agent" {
@@ -395,7 +412,7 @@ variable "os_disk_write_accelerator_enabled" {
 # ------------------------------------------------------------------------------
 
 variable "data_disks" {
-  description = "Map of additional managed data disks to create and attach to the VM. Overrides local default ({})."
+  description = "Map of additional managed data disks to create and attach to the VM. Nested defaults in locals.tf: storage_account_type = \"StandardSSD_LRS\", create_option = \"Empty\", caching = \"ReadWrite\", zone = local.zone. Overrides local default ({})."
   type = map(object({
     disk_size_gb         = number
     lun                  = number

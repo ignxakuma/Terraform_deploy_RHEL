@@ -17,6 +17,10 @@ provider "azurerm" {
 resource "azurerm_resource_group" "shared" {
   name     = "shared-rhel-vms-rg"
   location = "eastus"
+  tags = {
+    Env       = "Dev"
+    ManagedBy = "Terraform"
+  }
 }
 
 resource "azurerm_virtual_network" "shared" {
@@ -24,6 +28,10 @@ resource "azurerm_virtual_network" "shared" {
   address_space       = ["10.0.0.0/16"]
   location            = azurerm_resource_group.shared.location
   resource_group_name = azurerm_resource_group.shared.name
+  tags = {
+    Env       = "Dev"
+    ManagedBy = "Terraform"
+  }
 }
 
 resource "azurerm_subnet" "shared" {

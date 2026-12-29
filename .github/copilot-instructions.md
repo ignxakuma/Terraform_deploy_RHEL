@@ -7,18 +7,22 @@ This repository is a reusable Terraform module for provisioning an Azure Linux (
 | File / Directory | Responsibility |
 | --- | --- |
 | `versions.tf` | Terraform (`>= 1.3.0`) and `azurerm` (`> 5.0.0`) version constraints only — never add `backend` or `provider` blocks here. |
-| `variables.tf` | Minimal required inputs (`name`, plus SSH key or password) and optional `default = null` override variables. |
+| `variables.tf` | Minimal required input (`name`, plus conditionally required `admin_ssh_public_key` or `admin_password`) and optional `default = null` override variables. |
 | `locals.tf` | Single source of truth for all defaults, derived names, and ternary override expressions (`var.<x> != null ? var.<x> : <default>`). |
 | `resource_group.tf` | Optional `azurerm_resource_group.this`. |
 | `network.tf` | `azurerm_virtual_network.this`, `azurerm_subnet.this`, `azurerm_public_ip.this`, `azurerm_network_interface.this`, and NIC↔NSG association. |
-| `nsg.tf` | `azurerm_network_security_group.this` and dynamic `azurerm_network_security_rule.this`. |
+| `nsg.tf` | `azurerm_network_security_group.this` and `for_each`-managed `azurerm_network_security_rule.this` rules. |
 | `storage.tf` | Optional `azurerm_storage_account.this` (wired to boot diagnostics when enabled). |
 | `disks.tf` | Optional `azurerm_managed_disk.data` and `azurerm_virtual_machine_data_disk_attachment.data`. |
 | `main.tf` | Core `azurerm_linux_virtual_machine.this` resource. |
 | `outputs.tf` | Module outputs for VM, networking, storage, and disks. |
 | `examples/` | Runnable caller examples (`minimal`, `multiple-vms`). |
+| `README.md` | Module documentation, usage examples, and input/output reference. |
 | `AGENTS.md` | Agent catalog and workflow expectations for this repository. |
+| `.github/copilot-instructions.md` | Repository-wide instructions and conventions. |
 | `.github/agents/` | Role-specific Terraform agent definitions. |
+| `.github/workflows/terraform_build.yaml` | GitHub Actions workflow running `terraform init -input=false`. |
+| `Jenkinsfile` | Legacy root-level Jenkins pipeline (not updated for new module variables). |
 
 ## Core Conventions
 
