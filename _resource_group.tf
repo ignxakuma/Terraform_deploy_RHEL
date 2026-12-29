@@ -3,9 +3,19 @@
 # ------------------------------------------------------------------------------
 
 resource "azurerm_resource_group" "this" {
-  count = local.create_resource_group ? 1 : 0
+  for_each = local.resource_group_map
 
-  name     = local.resource_group_name
+  name     = each.value
   location = local.location
   tags     = local.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["availability"],
+      tags["integrity"],
+      tags["confidentiality"],
+      tags["traceability"],
+      tags["spoke_type"],
+    ]
+  }
 }

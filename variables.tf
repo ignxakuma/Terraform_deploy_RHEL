@@ -1,425 +1,272 @@
 # ------------------------------------------------------------------------------
-# Required Input
+# Global Standard Inputs
 # ------------------------------------------------------------------------------
 
-variable "name" {
-  description = "Base name used for the virtual machine and default names of all dependent resources (RG, VNet, subnet, NIC, NSG, Public IP, OS disk, etc.)."
+variable "APP_NAME" {
+  description = "Application name used to derive lowercased resource names and main_tags.app_name."
   type        = string
 
   validation {
-    condition     = length(trimspace(var.name)) > 0
-    error_message = "The name variable must not be empty."
+    condition     = length(trimspace(var.APP_NAME)) > 0
+    error_message = "APP_NAME must not be empty."
   }
 }
 
-# ------------------------------------------------------------------------------
-# Authentication (Provide admin_ssh_public_key for default SSH-only login)
-# ------------------------------------------------------------------------------
+variable "ENVIRONMENT" {
+  description = "Target deployment environment (for example: dev, uat, prod). Used in naming, map keys, and main_tags."
+  type        = string
 
-variable "admin_username" {
-  description = "Admin username for the Linux virtual machine. Overrides local default (adminuser)."
+  validation {
+    condition     = length(trimspace(var.ENVIRONMENT)) > 0
+    error_message = "ENVIRONMENT must not be empty."
+  }
+}
+
+variable "LOCATION" {
+  description = "Default Azure region for resources when not overridden on the virtual_machine object."
+  type        = string
+  default     = "eastus"
+}
+
+variable "BUSINESS" {
+  description = "Optional business unit identifier included in tags when provided."
   type        = string
   default     = null
 }
 
-variable "admin_ssh_public_key" {
-  description = "SSH public key content for admin login. Required when disable_password_authentication is true (default)."
+variable "SPOKE_TYPE" {
+  description = "Optional spoke classification (for example: private, public, dmz). Controls controlTower_tags.spoke_type and default public_network_access_enabled."
   type        = string
   default     = null
 }
 
-variable "admin_password" {
-  description = "Admin password for the Linux virtual machine. Used only when disable_password_authentication is false."
-  type        = string
-  default     = null
-  sensitive   = true
-}
-
-variable "disable_password_authentication" {
-  description = "Whether to disable password authentication. Overrides local default (true)."
+variable "HARDENING_ENABLED" {
+  description = "Whether hardened private-by-default security settings (such as public_network_access_enabled = false) are enforced."
   type        = bool
-  default     = null
+  default     = true
 }
 
-# ------------------------------------------------------------------------------
-# General / Resource Group
-# ------------------------------------------------------------------------------
-
-variable "location" {
-  description = "Azure region where resources will be deployed. Overrides local default (eastus)."
-  type        = string
-  default     = null
-}
-
-variable "create_resource_group" {
-  description = "Whether to create a new resource group. Set to false to reuse an existing resource group specified in resource_group_name. Overrides local default (true)."
-  type        = bool
-  default     = null
-}
-
-variable "resource_group_name" {
-  description = "Name of the resource group to create or reuse. Overrides local default (<name>-rg)."
-  type        = string
-  default     = null
-}
-
-variable "tags" {
-  description = "Tags to apply to all taggable resources. Overrides local default ({ Env = \"Dev\", ManagedBy = \"Terraform\" })."
+variable "DATADOG_SUPERVISION_TAGS" {
+  description = "Datadog supervision tags merged into all taggable resources."
   type        = map(string)
-  default     = null
+  default     = {}
 }
 
 # ------------------------------------------------------------------------------
-# Networking - Virtual Network & Subnet
+# Cross-Module Ecosystem Inputs
 # ------------------------------------------------------------------------------
 
-variable "create_vnet" {
-  description = "Whether to create a new virtual network. Overrides local default (true when subnet_id is not provided)."
-  type        = bool
-  default     = null
-}
-
-variable "vnet_name" {
-  description = "Name of the virtual network to create or reuse. Overrides local default (<name>-vnet)."
-  type        = string
-  default     = null
-}
-
-variable "vnet_address_space" {
-  description = "Address space for the virtual network. Overrides local default ([\"10.0.0.0/16\"])."
-  type        = list(string)
-  default     = null
-}
-
-variable "create_subnet" {
-  description = "Whether to create a new subnet. Overrides local default (true when subnet_id is not provided)."
-  type        = bool
-  default     = null
-}
-
-variable "subnet_name" {
-  description = "Name of the subnet to create. Overrides local default (<name>-snet)."
-  type        = string
-  default     = null
-}
-
-variable "subnet_address_prefixes" {
-  description = "Address prefixes for the subnet. Overrides local default ([\"10.0.1.0/24\"])."
-  type        = list(string)
-  default     = null
-}
-
-variable "subnet_id" {
-  description = "Existing subnet resource ID to attach the NIC to. When provided, VNet and subnet creation are skipped by default."
-  type        = string
-  default     = null
-}
-
-# ------------------------------------------------------------------------------
-# Networking - Public IP
-# ------------------------------------------------------------------------------
-
-variable "create_public_ip" {
-  description = "Whether to create and attach a public IP address. Overrides local default (true when public_ip_id is not provided)."
-  type        = bool
-  default     = null
-}
-
-variable "public_ip_name" {
-  description = "Name of the public IP resource. Overrides local default (<name>-pip)."
-  type        = string
-  default     = null
-}
-
-variable "public_ip_allocation_method" {
-  description = "Allocation method for the public IP (Static or Dynamic). Overrides local default (Static)."
-  type        = string
-  default     = null
-}
-
-variable "public_ip_sku" {
-  description = "SKU of the public IP (Standard or StandardV2; Basic is retired for new resources). Overrides local default (Standard)."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.public_ip_sku == null || contains(["Standard", "StandardV2"], var.public_ip_sku)
-    error_message = "public_ip_sku must be \"Standard\" or \"StandardV2\"."
-  }
-}
-
-variable "public_ip_id" {
-  description = "Existing public IP resource ID to attach to the NIC. When provided, public IP creation is skipped by default."
-  type        = string
-  default     = null
-}
-
-# ------------------------------------------------------------------------------
-# Networking - Network Security Group & Rules
-# ------------------------------------------------------------------------------
-
-variable "create_nsg" {
-  description = "Whether to create a network security group and attach it to the NIC. Overrides local default (true when nsg_id is not provided)."
-  type        = bool
-  default     = null
-}
-
-variable "nsg_name" {
-  description = "Name of the network security group. Overrides local default (<name>-nsg)."
-  type        = string
-  default     = null
-}
-
-variable "nsg_id" {
-  description = "Existing NSG resource ID to associate with the NIC. When provided, NSG creation is skipped by default."
-  type        = string
-  default     = null
-}
-
-variable "associate_nsg" {
-  description = "Whether to associate an NSG with the NIC. Set explicitly to true when passing a same-apply nsg_id with create_nsg = false. Overrides local default (true when create_nsg is true or nsg_id is set)."
-  type        = bool
-  default     = null
-}
-
-variable "ssh_source_address_prefix" {
-  description = "Source CIDR/prefix allowed for the default SSH inbound rule (port 22). Restrict this in production. Overrides local default (\"*\")."
-  type        = string
-  default     = null
-}
-
-variable "nsg_rules" {
-  description = "Map of NSG security rules to create. Overrides the default SSH, HTTP, HTTPS inbound and allow-all outbound rules."
+variable "resource_group" {
+  description = "Map of existing resource groups keyed by resource_group_key (default key: Backend)."
   type = map(object({
-    priority                     = number
-    direction                    = string
-    access                       = string
-    protocol                     = string
-    source_port_range            = optional(string)
-    source_port_ranges           = optional(list(string))
-    destination_port_range       = optional(string)
-    destination_port_ranges      = optional(list(string))
-    source_address_prefix        = optional(string)
-    source_address_prefixes      = optional(list(string))
-    destination_address_prefix   = optional(string)
-    destination_address_prefixes = optional(list(string))
-    description                  = optional(string)
+    id       = optional(string)
+    name     = optional(string)
+    location = optional(string)
   }))
-  default = null
+  default = {}
 }
 
-# ------------------------------------------------------------------------------
-# Networking - Network Interface
-# ------------------------------------------------------------------------------
-
-variable "nic_name" {
-  description = "Name of the network interface. Overrides local default (<name>-nic)."
-  type        = string
-  default     = null
+variable "virtual_network" {
+  description = "Map of existing virtual networks keyed by virtual_network_key (default key: <environment>-vnet), including optional subnet and private_dns_zone maps."
+  type = map(object({
+    id                  = optional(string)
+    name                = optional(string)
+    resource_group_name = optional(string)
+    subnet = optional(map(object({
+      id   = optional(string)
+      name = optional(string)
+    })), {})
+    private_dns_zone = optional(map(object({
+      id   = optional(string)
+      name = optional(string)
+    })), {})
+  }))
+  default = {}
 }
 
-variable "nic_ip_configuration_name" {
-  description = "Name of the NIC IP configuration block. Overrides local default (internal)."
-  type        = string
-  default     = null
+variable "log_analytics_workspace" {
+  description = "Map of Log Analytics workspaces keyed by log_analytics_workspace_key for diagnostic settings."
+  type = map(object({
+    id           = optional(string)
+    name         = optional(string)
+    workspace_id = optional(string)
+  }))
+  default = {}
 }
 
-variable "private_ip_address_allocation" {
-  description = "Allocation method for the private IP (Dynamic or Static). Overrides local default (Dynamic)."
-  type        = string
-  default     = null
-}
-
-variable "private_ip_address" {
-  description = "Static private IP address when private_ip_address_allocation is set to Static."
-  type        = string
-  default     = null
-}
-
-variable "accelerated_networking_enabled" {
-  description = "Enable accelerated networking on the NIC (must be supported by vm_size). Overrides local default (false)."
-  type        = bool
-  default     = null
-}
-
-variable "ip_forwarding_enabled" {
-  description = "Enable IP forwarding on the NIC. Overrides local default (false)."
-  type        = bool
-  default     = null
-}
-
-# ------------------------------------------------------------------------------
-# Storage Account (Optional - Boot Diagnostics / General Purpose)
-# ------------------------------------------------------------------------------
-
-variable "create_storage_account" {
-  description = "Whether to create a storage account (used for boot diagnostics when enabled). Overrides local default (false, so Azure-managed boot diagnostics is used with zero naming collisions)."
-  type        = bool
-  default     = null
-}
-
-variable "storage_account_name" {
-  description = "Globally unique storage account name (3-24 lowercase alphanumeric chars). Overrides sanitized local default derived from name."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.storage_account_name == null || can(regex("^[a-z0-9]{3,24}$", var.storage_account_name))
-    error_message = "storage_account_name must be 3-24 lowercase alphanumeric characters."
-  }
-}
-
-variable "storage_account_tier" {
-  description = "Storage account tier (Standard or Premium). Overrides local default (Standard)."
-  type        = string
-  default     = null
-}
-
-variable "storage_account_replication_type" {
-  description = "Storage account replication type (LRS, GRS, RAGRS, ZRS, etc.). Overrides local default (LRS)."
-  type        = string
-  default     = null
-}
-
-variable "storage_account_kind" {
-  description = "Storage account kind. Overrides local default (StorageV2)."
-  type        = string
-  default     = null
-}
-
-# ------------------------------------------------------------------------------
-# Virtual Machine
-# ------------------------------------------------------------------------------
-
-variable "vm_name" {
-  description = "Name of the Linux virtual machine. Overrides local default (var.name)."
-  type        = string
-  default     = null
-}
-
-variable "computer_name" {
-  description = "Guest OS hostname for the VM (max 64 chars). Overrides local default (sanitized vm_name)."
-  type        = string
-  default     = null
-}
-
-variable "vm_size" {
-  description = "Azure VM size SKU. Overrides local default (Standard_B1s)."
-  type        = string
-  default     = null
-}
-
-variable "zone" {
-  description = "Availability zone for the VM, public IP (when Standard or StandardV2), and managed data disks. Overrides local default (null)."
-  type        = string
-  default     = null
-}
-
-variable "custom_data" {
-  description = "Base64-encoded cloud-init or custom script data passed to the VM on launch. Avoid storing long-lived secrets here. Overrides local default (null)."
-  type        = string
-  default     = null
-  sensitive   = true
-}
-
-variable "provision_vm_agent" {
-  description = "Whether to provision the Azure Linux VM Agent. Overrides local default (true)."
-  type        = bool
-  default     = null
-}
-
-variable "enable_boot_diagnostics" {
-  description = "Whether to enable boot diagnostics on the VM. Overrides local default (true)."
-  type        = bool
-  default     = null
-}
-
-variable "boot_diagnostics_storage_account_uri" {
-  description = "Existing storage account blob endpoint URI for boot diagnostics. If null and create_storage_account is false, Azure-managed boot diagnostics is used."
-  type        = string
-  default     = null
-}
-
-variable "identity_type" {
-  description = "Managed identity type (SystemAssigned, UserAssigned, or 'SystemAssigned, UserAssigned'). Overrides local default (null)."
-  type        = string
-  default     = null
-}
-
-variable "identity_ids" {
-  description = "List of User Assigned Identity IDs when identity_type includes UserAssigned. Overrides local default ([])."
-  type        = list(string)
-  default     = null
-}
-
-# ------------------------------------------------------------------------------
-# Source Image
-# ------------------------------------------------------------------------------
-
-variable "source_image_id" {
-  description = "Custom image resource ID. When set, source_image_reference is ignored."
-  type        = string
-  default     = null
-}
-
-variable "source_image_reference" {
-  description = "Marketplace image reference object. Overrides local default (RedHat RHEL 8-gen2 latest)."
+variable "monitoring" {
+  description = "Optional monitoring and diagnostics configuration passed to shared diagnostic settings."
   type = object({
-    publisher = string
-    offer     = string
-    sku       = string
-    version   = string
+    enabled                     = optional(bool)
+    log_analytics_workspace_key = optional(string)
+    log_analytics_workspace_id  = optional(string)
+    retention_in_days           = optional(number)
   })
   default = null
 }
 
 # ------------------------------------------------------------------------------
-# OS Disk
+# Tagging Inputs
 # ------------------------------------------------------------------------------
 
-variable "os_disk_name" {
-  description = "Name of the OS disk. Overrides local default (<name>-osdisk)."
+variable "controlTower_tags" {
+  description = "Optional override map for Control Tower governance tags (availability, integrity, confidentiality, traceability, spoke_type)."
+  type        = map(string)
+  default     = null
+}
+
+variable "tags" {
+  description = "Optional additional tags merged after main_tags, controlTower_tags, and datadog_tags."
+  type        = map(string)
+  default     = {}
+}
+
+# ------------------------------------------------------------------------------
+# Authentication & Sensitive Inputs (kept outside virtual_machine object to avoid masking non-secret plans)
+# ------------------------------------------------------------------------------
+
+variable "admin_ssh_public_key" {
+  description = "SSH public key content for Linux VM admin login. Required when disable_password_authentication is true (default)."
   type        = string
   default     = null
 }
 
-variable "os_disk_caching" {
-  description = "Caching type for the OS disk (None, ReadOnly, ReadWrite). Overrides local default (ReadWrite)."
+variable "admin_password" {
+  description = "Admin password for Linux VM login. Required (sensitive) when disable_password_authentication is false."
   type        = string
   default     = null
+  sensitive   = true
 }
 
-variable "os_disk_storage_account_type" {
-  description = "Storage account type for the OS disk (Standard_LRS, StandardSSD_LRS, Premium_LRS, etc.). Overrides local default (Premium_LRS)."
+variable "custom_data" {
+  description = "Base64-encoded cloud-init or custom script data passed to the VM on launch. Avoid storing long-lived secrets here."
   type        = string
   default     = null
-}
-
-variable "os_disk_size_gb" {
-  description = "Size of the OS disk in GB. Overrides local default (null, uses image default size)."
-  type        = number
-  default     = null
-}
-
-variable "os_disk_write_accelerator_enabled" {
-  description = "Whether write accelerator is enabled on the OS disk. Overrides local default (false)."
-  type        = bool
-  default     = null
+  sensitive   = true
 }
 
 # ------------------------------------------------------------------------------
-# Additional Managed Data Disks
+# Resource-Specific Inputs
 # ------------------------------------------------------------------------------
+
+variable "virtual_machine" {
+  description = "Configuration object for the Linux (RHEL) virtual machine and its dependent networking, NSG, OS disk, and identity settings."
+  type = object({
+    name                            = optional(string)
+    computer_name                   = optional(string)
+    environment                     = optional(string)
+    location                        = optional(string)
+    size                            = optional(string)
+    zone                            = optional(string)
+    admin_username                  = optional(string)
+    disable_password_authentication = optional(bool)
+    provision_vm_agent              = optional(bool)
+    enable_boot_diagnostics         = optional(bool)
+    boot_diagnostics_storage_uri    = optional(string)
+    source_image_id                 = optional(string)
+    source_image_reference = optional(object({
+      publisher = string
+      offer     = string
+      sku       = string
+      version   = string
+    }))
+    os_disk = optional(object({
+      name                      = optional(string)
+      caching                   = optional(string)
+      storage_account_type      = optional(string)
+      disk_size_gb              = optional(number)
+      write_accelerator_enabled = optional(bool)
+    }))
+    identity = optional(object({
+      type         = optional(string)
+      identity_ids = optional(list(string))
+    }))
+    resource_group_key            = optional(string)
+    create_resource_group         = optional(bool)
+    resource_group_name           = optional(string)
+    virtual_network_key           = optional(string)
+    subnet_key                    = optional(string)
+    create_vnet                   = optional(bool)
+    vnet_name                     = optional(string)
+    vnet_address_space            = optional(list(string))
+    create_subnet                 = optional(bool)
+    subnet_name                   = optional(string)
+    subnet_address_prefixes       = optional(list(string))
+    subnet_id                     = optional(string)
+    create_public_ip              = optional(bool)
+    public_ip_name                = optional(string)
+    public_ip_allocation_method   = optional(string)
+    public_ip_sku                 = optional(string)
+    public_ip_id                  = optional(string)
+    create_nsg                    = optional(bool)
+    nsg_name                      = optional(string)
+    nsg_id                        = optional(string)
+    associate_nsg                 = optional(bool)
+    ssh_source_address_prefix     = optional(string)
+    nsg_rules = optional(map(object({
+      priority                     = number
+      direction                    = string
+      access                       = string
+      protocol                     = string
+      source_port_range            = optional(string)
+      source_port_ranges           = optional(list(string))
+      destination_port_range       = optional(string)
+      destination_port_ranges      = optional(list(string))
+      source_address_prefix        = optional(string)
+      source_address_prefixes      = optional(list(string))
+      destination_address_prefix   = optional(string)
+      destination_address_prefixes = optional(list(string))
+      description                  = optional(string)
+    })))
+    nic_name                       = optional(string)
+    nic_ip_configuration_name      = optional(string)
+    private_ip_address_allocation  = optional(string)
+    private_ip_address             = optional(string)
+    accelerated_networking_enabled = optional(bool)
+    ip_forwarding_enabled          = optional(bool)
+    log_analytics_workspace_key    = optional(string)
+    controlTower_tags              = optional(map(string))
+    tags                           = optional(map(string))
+  })
+  default = {}
+
+  validation {
+    condition     = try(var.virtual_machine.public_ip_sku, null) == null || contains(["Standard", "StandardV2"], try(var.virtual_machine.public_ip_sku, "Standard"))
+    error_message = "virtual_machine.public_ip_sku must be \"Standard\" or \"StandardV2\"."
+  }
+}
+
+variable "storage_account" {
+  description = "Optional storage account configuration (used for boot diagnostics or general purpose). Defaults to disabled so Azure-managed boot diagnostics is used."
+  type = object({
+    enabled                       = optional(bool)
+    name                          = optional(string)
+    account_tier                  = optional(string)
+    account_replication_type      = optional(string)
+    account_kind                  = optional(string)
+    public_network_access_enabled = optional(bool)
+    shared_access_key_enabled     = optional(bool)
+    private_endpoint_enabled      = optional(bool)
+  })
+  default = null
+
+  validation {
+    condition     = var.storage_account == null || try(var.storage_account.name, null) == null || can(regex("^[a-z0-9]{3,24}$", var.storage_account.name))
+    error_message = "storage_account.name must be 3-24 lowercase alphanumeric characters."
+  }
+}
 
 variable "data_disks" {
-  description = "Map of additional managed data disks to create and attach to the VM. Nested defaults in locals.tf: storage_account_type = \"StandardSSD_LRS\", create_option = \"Empty\", caching = \"ReadWrite\", zone = local.zone. Overrides local default ({})."
+  description = "Map of additional managed data disks to create and attach to the VM. Keys are prefixed with '<environment>-' in resource state. Nested defaults: storage_account_type = \"StandardSSD_LRS\", create_option = \"Empty\", caching = \"ReadWrite\", public_network_access_enabled = false, network_access_policy = \"DenyAll\"."
   type = map(object({
-    disk_size_gb         = number
-    lun                  = number
-    storage_account_type = optional(string)
-    create_option        = optional(string)
-    caching              = optional(string)
-    zone                 = optional(string)
+    disk_size_gb                  = number
+    lun                           = number
+    storage_account_type          = optional(string)
+    create_option                 = optional(string)
+    caching                       = optional(string)
+    zone                          = optional(string)
+    public_network_access_enabled = optional(bool)
+    network_access_policy         = optional(string)
   }))
-  default = null
+  default = {}
 }

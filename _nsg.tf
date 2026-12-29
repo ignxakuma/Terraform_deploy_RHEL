@@ -3,16 +3,26 @@
 # ------------------------------------------------------------------------------
 
 resource "azurerm_network_security_group" "this" {
-  count = local.create_nsg ? 1 : 0
+  for_each = local.nsg_map
 
-  name                = local.nsg_name
+  name                = each.value
   location            = local.effective_location
   resource_group_name = local.effective_resource_group_name
   tags                = local.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["availability"],
+      tags["integrity"],
+      tags["confidentiality"],
+      tags["traceability"],
+      tags["spoke_type"],
+    ]
+  }
 }
 
 resource "azurerm_network_security_rule" "this" {
-  for_each = local.create_nsg ? local.nsg_rules : {}
+  for_each = local.create_nsg ? local.virtual_machine.nsg_rules : {}
 
   name                         = each.key
   priority                     = each.value.priority
@@ -29,5 +39,5 @@ resource "azurerm_network_security_rule" "this" {
   destination_address_prefixes = each.value.destination_address_prefixes
   description                  = each.value.description
   resource_group_name          = local.effective_resource_group_name
-  network_security_group_name  = azurerm_network_security_group.this[0].name
+  network_security_group_name  = azurerm_network_security_group.this[local.nsg_map_key].name
 }
